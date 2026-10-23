@@ -181,21 +181,85 @@ def ensure_overlay(idle_ms=2200):
 
 
 def stop_overlay():
+    """Stop the overlay *gracefully*.
+
+    A hard TerminateProcess never lets Tk destroy its layered, per-pixel-alpha
+    windows; Windows can then leave their pixels on screen as a "ghost" until
+    something repaints that region. So: post WM_CLOSE first and give Tk a moment
+    to clean up, and only terminate as a fallback.
+    """
     pid = _overlay_pid()
-    if not _pid_alive(pid):
-        return {"ok": True, "already_stopped": True}
+    closed = 0
+    try:
+        import win32con
+        import win32gui
+        import win32process
+
+        targets = []
+
+        def cb(hwnd, _):
+            try:
+                _, wpid = win32process.GetWindowThreadProcessId(hwnd)
+                if pid and wpid == pid:
+                    targets.append(hwnd)
+                elif win32gui.GetWindowText(hwnd) == "WinControl Presence":
+                    targets.append(hwnd)
+            except Exception:
+                pass
+            return True
+
+        win32gui.EnumWindows(cb, None)
+        for hwnd in targets:
+            try:
+                win32gui.PostMessage(hwnd, win32con.WM_CLOSE, 0, 0)
+                closed += 1
+            except Exception:
+                pass
+        if targets:
+            time.sleep(0.7)  # let Tk unwind and destroy windows
+    except Exception:
+        pass
+
+    if _pid_alive(pid):
+        try:
+            import ctypes
+            PROCESS_TERMINATE = 0x0001
+            h = ctypes.windll.kernel32.OpenProcess(PROCESS_TERMINATE, False, pid)
+            if h:
+                ctypes.windll.kernel32.TerminateProcess(h, 0)
+                ctypes.windll.kernel32.CloseHandle(h)
+        except Exception as e:
+            return {"ok": False, "error": str(e)}
+
+    # Always drop the stale pid file, dead process or not, so the next
+    # ensure_overlay() starts clean instead of trusting a corpse.
+    try:
+        os.remove(OVERLAY_PID)
+    except OSError:
+        pass
+
+    force_repaint()
+    return {
+        "ok": True,
+        "closed_windows": closed,
+        "was_running": bool(closed) or _pid_alive(pid),
+    }
+
+
+def force_repaint():
+    """Invalidate the whole desktop so no stale overlay pixels can linger."""
     try:
         import ctypes
-        PROCESS_TERMINATE = 0x0001
-        h = ctypes.windll.kernel32.OpenProcess(PROCESS_TERMINATE, False, pid)
-        if h:
-            ctypes.windll.kernel32.TerminateProcess(h, 0)
-            ctypes.windll.kernel32.CloseHandle(h)
+        u = ctypes.windll.user32
+        flags = 0x0001 | 0x0004 | 0x0080 | 0x0100 | 0x0200  # INVALIDATE|ERASE|ALLCHILDREN|UPDATENOW|ERASENOW
+        u.RedrawWindow(None, None, None, flags)
         try:
-            os.remove(OVERLAY_PID)
-        except OSError:
+            ctypes.windll.dwmapi.DwmFlush()
+        except Exception:
             pass
-        return {"ok": True, "stopped": pid}
+        return {"ok": True}
+    except Exception as e:
+        return {"ok": False, "error": str(e)}
     except Exception as e:
         return {"ok": False, "error": str(e)}
 
