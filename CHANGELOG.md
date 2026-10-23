@@ -1,5 +1,62 @@
 # Changelog
 
+## [3.0.0] - 2026-10-23
+
+Packaged as an **MCP server** and added a user-facing presence indicator.
+
+### Added
+- **MCP transport** (`mcp_server.py`) — stdio JSON-RPC 2.0, no third-party MCP SDK
+  required (implements `initialize`, `ping`, `tools/list`, `tools/call`). 23 tools.
+- **Presence overlay** (`presence_overlay.py`) — the answer to "how does the user know
+  an agent is operating":
+  - pulsing cursor halo + crosshair ticks + per-action label
+  - always-on-top badge with live action text, **Stop** / **Unlock** buttons, never
+    steals focus (`WS_EX_NOACTIVATE`)
+  - **Ctrl+Alt+Q** global panic hotkey (works without focus)
+  - `WDA_EXCLUDEFROMCAPTURE` on both windows, so the user sees the indicator but the
+    agent's own screenshots stay clean (`--capturable` to disable for debugging)
+  - auto-starts on MCP connect, auto-exits a few seconds after disconnect
+- **Panic lock** — while `input.lock` exists every input tool refuses with
+  `blocked_by: user_panic_lock`; screenshots keep working.
+- **Window tools** — `list_windows`, `get_active_window`, `focus_window`,
+  `move_window`, `launch_app`, `notify`.
+- **New input tools** — `zoom`, `drag` with interpolated path, `scroll` in four
+  directions, `mouse_down`/`mouse_up`, `type_text` with unicode support,
+  `paste_text` (clipboard, restores the user's clipboard), `press_key` with repeat,
+  `hold_key`, `cursor_position`, `wait`.
+- **Multi-monitor support** — `monitor` parameter on capture and input tools
+  (0 = all combined, 1 = primary); captures and actions report the same space.
+
+### Fixed
+- **DPI scaling bug** — the process is now per-monitor DPI-aware. Previously, on a
+  display with scaling != 100% (this machine is 150%), `GetSystemMetrics` and
+  `mouse_event` operated in virtualised logical pixels while `mss` captured the
+  physical bitmap, so every click landed scaled wrong.
+- **Unicode input crash** — MCP stdout/stdin now forced to UTF-8; Windows Python
+  otherwise encoded with the ANSI code page (cp936) and raised on CJK tool output.
+- **`VkKeyScan` failures on non-ASCII** — `type_text` routes non-ASCII through the
+  clipboard instead of emitting invalid virtual keys.
+- **Stale server on restart** — Windows `SO_REUSEADDR` let a dying v2 server keep
+  answering on :8767 alongside a new one; HTTP server now fails loudly on a busy port.
+- **`/enter` combo handling** — modifiers are matched case-insensitively and reused
+  the same key-name tables as `press_key`.
+
+### Changed
+- **`server.py` reduced to a thin HTTP wrapper**: all logic moved to
+  `wincontrol_core.py`, shared with the MCP server so the two transports cannot drift.
+- `server.py` is now threaded (`ThreadingHTTPServer`) and binds with a proper
+  `Content-Length` response, so HTTP/1.1 clients stop hanging.
+- Startup scripts split into `--http` / `--overlay` / `--all`; `stop.sh` also clears
+  the panic lock and event log.
+- Docs rewritten around the MCP tool surface; HTTP documented as the legacy transport.
+
+### Migration
+- The HTTP API stays **v2-compatible** (`/capture`, `/move`, `/click`, `/drag`,
+  `/scroll`, `/enter` all unchanged). New endpoints are additive.
+- Coordinates are now physical pixels in a DPI-aware process. On a scaled display,
+  old hardcoded coordinates that happened to "work" by being coincidentally scaled
+  will now land where they literally said — pass real screenshot pixels.
+
 ## [2.0.1] - 2026-06-13
 
 ### Fixed

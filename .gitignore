@@ -1,1 +1,10 @@
+# Runtime state — never commit
 screenshot.jpg
+selftest.jpg
+*.jpg
+presence_events.jsonl
+presence_events.jsonl.1
+input.lock
+overlay.pid
+__pycache__/
+*.pyc

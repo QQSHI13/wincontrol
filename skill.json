@@ -1,14 +1,15 @@
 {
   "name": "wincontrol",
-  "version": "2.0.1",
-  "description": "AI remote control for Windows desktop. Capture screenshots and control mouse/keyboard via HTTP API.",
+  "version": "3.0.0",
+  "description": "Windows desktop control for AI agents — screenshots, mouse, keyboard and window management as an MCP server, with an on-screen overlay showing when an agent is operating and a Ctrl+Alt+Q panic stop.",
   "author": "QQSHI13",
   "license": "MIT-0",
-  "tags": ["windows", "automation", "desktop", "wsl", "remote-control", "screenshot"],
+  "tags": ["windows", "automation", "desktop", "mcp", "wsl", "computer-use", "screenshot", "accessibility"],
   "homepage": "https://github.com/QQSHI13/nova-workspace/tree/main/skills/wincontrol",
+  "transports": ["mcp-stdio", "http"],
   "requirements": [
-    "WSL2 with Ubuntu",
-    "Python 3 on Windows",
-    "PowerShell access from WSL"
+    "Windows Python 3 (deps: pywin32, pillow, mss)",
+    "Optional: psutil (process names in list_windows)",
+    "Optional: WSL2 + PowerShell 7 to launch from Linux"
   ]
 }
