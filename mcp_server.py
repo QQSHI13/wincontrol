@@ -550,12 +550,13 @@ def call_tool(name, args):
             "ok": True,
             "running": core.overlay_running(),
             "pid": core._overlay_pid(),
+            "disabled_by_user": core.overlay_disabled(),
             "input_locked": core.input_locked(),
         }, ensure_ascii=False))
 
     if name == "start_overlay":
         return _text_result(json.dumps(
-            core.ensure_overlay(idle_ms=int(args.get("idle_ms", 2200))),
+            core.start_overlay_forced(idle_ms=int(args.get("idle_ms", 2200))),
             ensure_ascii=False))
 
     if name == "stop_overlay":

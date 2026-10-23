@@ -59,6 +59,10 @@ SCREENSHOT_PATH = os.path.join(SKILL_DIR, "screenshot.jpg")
 PRESENCE_EVENTS = os.path.join(SKILL_DIR, "presence_events.jsonl")
 INPUT_LOCK = os.path.join(SKILL_DIR, "input.lock")
 OVERLAY_PID = os.path.join(SKILL_DIR, "overlay.pid")
+# Sentinel: the user (or agent, on their behalf) said "stop showing the overlay".
+# While this exists, ensure_overlay() refuses to autostart - so a stop survives
+# reconnects, reloads and restarts instead of being undone on the next connect.
+OVERLAY_OFF = os.path.join(SKILL_DIR, "overlay.off")
 OVERLAY_SCRIPT = os.path.join(SKILL_DIR, "presence_overlay.py")
 PRESENCE_MAX_BYTES = 512 * 1024
 
@@ -145,13 +149,27 @@ def overlay_running():
     return _pid_alive(_overlay_pid())
 
 
+def overlay_disabled():
+    """Has the user asked for no overlay? Honoured across reconnects."""
+    return os.path.exists(OVERLAY_OFF)
+
+
 def ensure_overlay(idle_ms=2200):
     """Start the presence overlay if it isn't already running.
 
     The overlay is what tells the human "an agent is driving your PC", so it is
     started automatically when an MCP client connects rather than being an
     opt-in extra the user has to remember.
+
+    BUT: once the user has turned it off (stop_overlay writes OVERLAY_OFF), we
+    must NOT resurrect it on the next connect. Otherwise "stop" only lasts until
+    the next reload, which is exactly the kind of thing that makes an indicator
+    feel like it cannot be dismissed.
     """
+    if overlay_disabled():
+        return {"ok": True, "skipped": True,
+                "reason": "overlay disabled by user (overlay.off present)"}
+
     pid = _overlay_pid()
     if _pid_alive(pid):
         return {"ok": True, "already_running": True, "pid": pid}
@@ -238,12 +256,30 @@ def stop_overlay():
     except OSError:
         pass
 
+    # Latch the "off" state so a reconnect/reload cannot bring it back.
+    try:
+        with open(OVERLAY_OFF, "w", encoding="utf-8") as f:
+            f.write(str(time.time()))
+    except OSError:
+        pass
+
     force_repaint()
     return {
         "ok": True,
         "closed_windows": closed,
         "was_running": bool(closed) or _pid_alive(pid),
+        "disabled": True,
     }
+
+
+def start_overlay_forced(idle_ms=2200):
+    """Start the overlay even if the user previously disabled it (explicit ask)."""
+    try:
+        if os.path.exists(OVERLAY_OFF):
+            os.remove(OVERLAY_OFF)
+    except OSError:
+        pass
+    return ensure_overlay(idle_ms=idle_ms)
 
 
 def force_repaint():
