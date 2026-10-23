@@ -52,6 +52,41 @@ WDA_NONE = 0x00000000
 VK_CONTROL, VK_MENU, VK_Q = 0x11, 0x12, 0x51
 
 user32 = ctypes.windll.user32
+kernel32 = ctypes.windll.kernel32
+
+SINGLE_INSTANCE_MUTEX = "WinControlPresenceOverlay_Mutex_v1"
+
+
+def write_own_pid():
+    """Record this process's pid so stop_overlay() targets the real overlay.
+
+    Required because subprocess.Popen often returns a launcher stub's pid (the
+    WindowsApps python.exe shim forks the actual interpreter), leaving the pid
+    file pointing at a process that exits immediately.
+    """
+    try:
+        with open(core.OVERLAY_PID, "w", encoding="utf-8") as f:
+            f.write(str(os.getpid()))
+    except Exception as e:
+        print(f"[presence] could not write pid file: {e}", file=sys.stderr)
+
+
+def claim_single_instance():
+    """Ensure only one overlay exists, whatever the pid file says.
+
+    The pid file can go stale (deleted, or a launcher process that exits while
+    its child lives on), so the real guard is a named kernel mutex. A second
+    overlay exits immediately instead of drawing a duplicate badge.
+    """
+    try:
+        kernel32.CreateMutexW(None, True, SINGLE_INSTANCE_MUTEX)
+        already = kernel32.GetLastError() == 183  # ERROR_ALREADY_EXISTS
+        if already:
+            print("[presence] another overlay instance is already running; "
+                  "exiting", file=sys.stderr, flush=True)
+            sys.exit(0)
+    except Exception as e:
+        print(f"[presence] mutex check failed (continuing): {e}", file=sys.stderr)
 
 
 def _hwnd_of(widget):
@@ -501,6 +536,9 @@ def main():
     args = ap.parse_args()
     if args.capturable:
         EXCLUDE_FROM_CAPTURE = False
+
+    claim_single_instance()
+    write_own_pid()
     Overlay(idle_ms=args.idle_ms, show_badge=not args.no_badge).run()
 
 
